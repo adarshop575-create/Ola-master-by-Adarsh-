@@ -1,0 +1,6 @@
+{
+  "name": "OpenDash",
+  "description": "Custom EV scooter instrument cluster, live diagnostics, charging analytics, lock screen, and themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
