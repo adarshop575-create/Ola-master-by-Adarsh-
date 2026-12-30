@@ -66,6 +66,7 @@ fun SettingsScreen(
     onSelectPalette: (String) -> Unit,
     onAutoDayNightChange: (Boolean) -> Unit,
     onLiteModeChange: (Boolean) -> Unit,
+    onReadOnlySafetyChange: (Boolean) -> Unit,
     onUseMilesChange: (Boolean) -> Unit,
     onUseFahrenheitChange: (Boolean) -> Unit,
     onRegenLevelChange: (RegenLevel) -> Unit,
@@ -273,7 +274,16 @@ fun SettingsScreen(
         }
 
         // Security & Safety Simulation
-        SettingsSection(title = "SECURITY & SAFETY ALERTS", palette = palette) {
+        SettingsSection(title = "SCOOTER SAFETY & SECURITY", palette = palette) {
+            SettingsToggleRow(
+                label = "Read-Only Safety Lock",
+                subtitle = "Blocks all write commands to scooter (recommended). OTA firmware calls are permanently blocked.",
+                checked = prefs.readOnlySafety,
+                palette = palette,
+                accent = palette.eco,
+                tag = "toggle_read_only_safety",
+                onCheckedChange = onReadOnlySafetyChange,
+            )
             Button(
                 onClick = { showPinDialog = true },
                 colors = ButtonDefaults.buttonColors(containerColor = palette.slate, contentColor = palette.bone),

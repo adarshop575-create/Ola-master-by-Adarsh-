@@ -70,6 +70,7 @@ import com.example.ui.components.QuickControlPanelOverlay
 import com.example.ui.components.SafetyAlertOverlay
 import com.example.ui.screens.BrowserScreen
 import com.example.ui.screens.ChargingScreen
+import com.example.ui.screens.ConnectScooterSheet
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DashboardStudioScreen
 import com.example.ui.screens.DiagnosticsScreen
@@ -112,10 +113,15 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
     val currentScreen by vm.currentScreen.collectAsStateWithLifecycle()
     val diagTab by vm.diagTab.collectAsStateWithLifecycle()
     val controlPanelOpen by vm.controlPanelOpen.collectAsStateWithLifecycle()
+    val connectSheetOpen by vm.connectSheetOpen.collectAsStateWithLifecycle()
+    val btState by vm.btState.collectAsStateWithLifecycle()
     val faultCatalog by vm.faultCatalog.collectAsStateWithLifecycle()
     val pinInput by vm.pinInput.collectAsStateWithLifecycle()
     val pinError by vm.pinError.collectAsStateWithLifecycle()
     val lockoutSeconds by vm.lockoutSeconds.collectAsStateWithLifecycle()
+    val browserStorage by vm.browserStorage.collectAsStateWithLifecycle()
+    val isCleaningBrowser by vm.isCleaningBrowser.collectAsStateWithLifecycle()
+    val lastBrowserClean by vm.lastBrowserClean.collectAsStateWithLifecycle()
 
     // Pause GPS & health polling when app goes to background (lightweight for Ola S1)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -141,8 +147,9 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
         else -> palette.accentFor(telemetry.driveMode)
     }
 
-    BackHandler(enabled = controlPanelOpen || (currentScreen != DashScreen.DASHBOARD && currentScreen != DashScreen.BROWSER && !telemetry.locked)) {
+    BackHandler(enabled = connectSheetOpen || controlPanelOpen || (currentScreen != DashScreen.DASHBOARD && currentScreen != DashScreen.BROWSER && !telemetry.locked)) {
         when {
+            connectSheetOpen -> vm.closeConnectSheet()
             controlPanelOpen -> vm.setControlPanelOpen(false)
             currentScreen != DashScreen.DASHBOARD && !telemetry.locked -> vm.navigate(DashScreen.DASHBOARD)
         }
@@ -245,6 +252,7 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
                                 accent = liveAccent,
                                 onOpenControls = { vm.setControlPanelOpen(true) },
                                 onLockClick = { vm.lockScooter() },
+                                onConnectClick = vm::openConnectSheet,
                             )
                         }
 
@@ -274,6 +282,7 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
                                     onOpenBrowser = { vm.navigate(DashScreen.BROWSER) },
                                     onOpenCharging = { vm.navigate(DashScreen.CHARGING) },
                                     onResetTripA = vm::resetTripA,
+                                    onRetryScooter = vm::openConnectSheet,
                                 )
 
                                 DashScreen.BROWSER -> BrowserScreen(
@@ -281,6 +290,12 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
                                     prefs = prefs,
                                     palette = palette,
                                     accent = liveAccent,
+                                    browserStorage = browserStorage,
+                                    isCleaning = isCleaningBrowser,
+                                    lastCleanResult = lastBrowserClean,
+                                    onRefreshStorage = vm::refreshBrowserStorage,
+                                    onWipeAllData = { wv -> vm.wipeAllBrowserData(wv) },
+                                    onToggleAutoClean = vm::setAutoCleanBrowser,
                                     onBackToRide = { vm.navigate(DashScreen.DASHBOARD) },
                                     onToast = vm::showToast,
                                 )
@@ -316,6 +331,10 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
                                     faultCatalog = faultCatalog,
                                     onSelectTab = vm::selectDiagTab,
                                     onToggleSafeMode = vm::toggleSafeMode,
+                                    onRetryScooter = vm::retryScooterConnection,
+                                    browserStorage = browserStorage,
+                                    isCleaningBrowser = isCleaningBrowser,
+                                    onWipeBrowserStorage = { vm.wipeAllBrowserData(null) },
                                 )
 
                                 DashScreen.SETTINGS -> SettingsScreen(
@@ -325,6 +344,7 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
                                     onSelectPalette = vm::setPalette,
                                     onAutoDayNightChange = vm::setAutoDayNight,
                                     onLiteModeChange = vm::setLiteMode,
+                                    onReadOnlySafetyChange = vm::setReadOnlySafety,
                                     onUseMilesChange = vm::setUseMiles,
                                     onUseFahrenheitChange = vm::setUseFahrenheit,
                                     onRegenLevelChange = vm::setRegenLevel,
@@ -367,6 +387,29 @@ fun OpenDashApp(vm: DashboardViewModel = viewModel()) {
                     onOpenBrowser = { vm.navigate(DashScreen.BROWSER) },
                     onOpenCharging = { vm.navigate(DashScreen.CHARGING) },
                     onLockScooter = vm::lockScooter,
+                )
+            }
+
+            AnimatedVisibility(
+                visible = connectSheetOpen && !telemetry.locked,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) {
+                ConnectScooterSheet(
+                    telemetry = telemetry,
+                    prefs = prefs,
+                    btState = btState,
+                    palette = palette,
+                    accent = liveAccent,
+                    onConnectIpOrMac = vm::connectByIpOrMac,
+                    onRefreshHotspot = vm::refreshHotspotInterfaces,
+                    onContinueOffline = vm::continueOfflineMode,
+                    onRetryHhmis = vm::retryScooterConnection,
+                    onRefreshBluetooth = vm::refreshBluetoothDevices,
+                    onStartBtScan = vm::startBluetoothScan,
+                    onStopBtScan = vm::stopBluetoothScan,
+                    onOpenBluetoothSettings = vm::openBluetoothSettings,
+                    onDismiss = vm::closeConnectSheet,
                 )
             }
 

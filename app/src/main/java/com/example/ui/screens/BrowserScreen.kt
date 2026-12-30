@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Memory
@@ -44,19 +45,29 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +81,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.BrowserCleanResult
+import com.example.data.BrowserCleaner
+import com.example.data.BrowserStorageStats
 import com.example.data.DashPreferences
 import com.example.data.OPENDASH_GITHUB_URL
 import com.example.data.VehicleTelemetry
@@ -135,6 +149,12 @@ fun BrowserScreen(
     prefs: DashPreferences,
     palette: DashPalette,
     accent: Color,
+    browserStorage: BrowserStorageStats,
+    isCleaning: Boolean,
+    lastCleanResult: BrowserCleanResult?,
+    onRefreshStorage: () -> Unit,
+    onWipeAllData: (WebView?) -> Unit,
+    onToggleAutoClean: (Boolean) -> Unit,
     onBackToRide: () -> Unit,
     onToast: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -146,27 +166,42 @@ fun BrowserScreen(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var fullscreenView by remember { mutableStateOf<View?>(null) }
     var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var showWipeConfirmDialog by remember { mutableStateOf(false) }
 
+    val latestAutoClean by rememberUpdatedState(prefs.autoCleanBrowser)
     val speedText = "${formatSpeed(telemetry.speedKmh, prefs.useMiles)} ${if (prefs.useMiles) "MPH" else "KM/H"}"
 
-    fun closeWebViewAndFreeRam() {
+    LaunchedEffect(activeUrl) {
+        onRefreshStorage()
+    }
+
+    fun closeWebViewAndFreeRam(forceWipe: Boolean = false) {
         fullscreenCallback?.onCustomViewHidden()
         fullscreenView = null
         fullscreenCallback = null
-        webViewRef?.let { wv ->
-            wv.stopLoading()
-            wv.onPause()
-            wv.clearHistory()
-            wv.loadUrl("about:blank")
-            wv.removeAllViews()
-            wv.destroy()
-        }
+        val wv = webViewRef
         webViewRef = null
         activeUrl = null
         loadProgress = 0
         urlBarText = ""
         pageTitle = "Apps & Browser"
-        onToast("WebView closed — RAM freed")
+
+        if (forceWipe || latestAutoClean) {
+            onWipeAllData(wv)
+        } else {
+            wv?.let { view ->
+                runCatching {
+                    view.stopLoading()
+                    view.onPause()
+                    view.clearHistory()
+                    view.loadUrl("about:blank")
+                    view.removeAllViews()
+                    view.destroy()
+                }
+            }
+            onRefreshStorage()
+            onToast("WebView closed — RAM freed (auto-wipe OFF)")
+        }
     }
 
     // Back button exits fullscreen -> navigates web history -> returns to app launcher
@@ -184,12 +219,19 @@ fun BrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.let { wv ->
-                wv.stopLoading()
-                wv.onPause()
-                wv.destroy()
-            }
+            val wv = webViewRef
             webViewRef = null
+            if (wv != null) {
+                if (latestAutoClean) {
+                    onWipeAllData(wv)
+                } else {
+                    runCatching {
+                        wv.stopLoading()
+                        wv.onPause()
+                        wv.destroy()
+                    }
+                }
+            }
         }
     }
 
@@ -253,21 +295,52 @@ fun BrowserScreen(
                             color = palette.ash,
                         )
                         if (activeUrl != null) {
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(6.dp))
                             Surface(
-                                color = palette.critical.copy(alpha = 0.16f),
+                                color = palette.critical.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, palette.critical.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("wipe_browser_storage_button")
+                                    .clickable(enabled = !isCleaning) { closeWebViewAndFreeRam(forceWipe = true) },
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteSweep,
+                                        contentDescription = "Close and wipe all browser data",
+                                        tint = palette.critical,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "WIPE",
+                                        fontFamily = BarlowCondensedFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        color = palette.critical,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Surface(
+                                color = palette.slate.copy(alpha = 0.55f),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .testTag("free_ram_close_web_button")
-                                    .clickable { closeWebViewAndFreeRam() },
+                                    .clickable(enabled = !isCleaning) { closeWebViewAndFreeRam(forceWipe = false) },
                             ) {
                                 Text(
                                     text = "CLOSE",
                                     fontFamily = BarlowCondensedFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
-                                    color = palette.critical,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    color = palette.bone,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 )
                             }
                         }
@@ -426,6 +499,19 @@ fun BrowserScreen(
                         }
                     }
 
+                    // Real storage & full browser wipe card
+                    BrowserStorageResetCard(
+                        stats = browserStorage,
+                        isCleaning = isCleaning,
+                        lastResult = lastCleanResult,
+                        autoCleanEnabled = prefs.autoCleanBrowser,
+                        palette = palette,
+                        accent = accent,
+                        onToggleAutoClean = onToggleAutoClean,
+                        onRefresh = onRefreshStorage,
+                        onRequestWipe = { showWipeConfirmDialog = true },
+                    )
+
                     // Helpful note about YouTube playback optimization
                     Surface(
                         color = palette.inkLift,
@@ -442,7 +528,7 @@ fun BrowserScreen(
                                 color = accent,
                             )
                             Text(
-                                text = "• HTTPS-only navigation with blocked file/script schemes\n• Zero background RAM usage when on Ride tab\n• Tap CLOSE anytime to immediately destroy WebView memory",
+                                text = "• HTTPS-only navigation with blocked file/script schemes\n• Zero background RAM usage when on Ride tab\n• Tap WIPE anytime to delete cookies, cache, history & IndexedDB",
                                 fontFamily = ArchivoFamily,
                                 fontSize = 12.sp,
                                 color = palette.ash,
@@ -450,6 +536,7 @@ fun BrowserScreen(
                             )
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
             } else {
                 // Active Browser Toolbar
@@ -607,5 +694,247 @@ fun BrowserScreen(
                 }
             }
         }
+
+        if (showWipeConfirmDialog) {
+            AlertDialog(
+                onDismissRequest = { showWipeConfirmDialog = false },
+                containerColor = palette.inkLift,
+                titleContentColor = palette.bone,
+                textContentColor = palette.ash,
+                icon = {
+                    Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = palette.critical)
+                },
+                title = {
+                    Text(
+                        text = "Wipe All YT / Browser Data?",
+                        fontFamily = ArchivoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                    )
+                },
+                text = {
+                    Text(
+                        text = "This permanently deletes real browser files on disk (${BrowserCleaner.formatBytes(browserStorage.totalBytes)} across ${browserStorage.fileCount} files):\n\n" +
+                            "• Cookies & YouTube login sessions\n" +
+                            "• Cache, GPUCache & code cache\n" +
+                            "• History, form data & SSL prefs\n" +
+                            "• LocalStorage, IndexedDB & Service Workers\n\n" +
+                            "Your OpenDash themes, presets, Read-Only Safety Lock, and saved scooter address stay completely untouched.",
+                        fontFamily = ArchivoFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showWipeConfirmDialog = false
+                            closeWebViewAndFreeRam(forceWipe = true)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.critical,
+                            contentColor = Color.White,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("confirm_wipe_browser_button"),
+                    ) {
+                        Text("WIPE NOW", fontFamily = BarlowCondensedFamily, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showWipeConfirmDialog = false },
+                        modifier = Modifier.testTag("cancel_wipe_browser_button"),
+                    ) {
+                        Text("Cancel", color = palette.bone, fontFamily = ArchivoFamily)
+                    }
+                },
+            )
+        }
     }
 }
+
+@Composable
+private fun BrowserStorageResetCard(
+    stats: BrowserStorageStats,
+    isCleaning: Boolean,
+    lastResult: BrowserCleanResult?,
+    autoCleanEnabled: Boolean,
+    palette: DashPalette,
+    accent: Color,
+    onToggleAutoClean: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onRequestWipe: () -> Unit,
+) {
+    val hasData = stats.totalBytes > 0L || stats.fileCount > 0
+    val sizeColor = when {
+        stats.totalBytes >= 50L * 1024L * 1024L -> palette.critical
+        stats.totalBytes >= 15L * 1024L * 1024L -> palette.warning
+        hasData -> accent
+        else -> palette.eco
+    }
+
+    Surface(
+        color = palette.inkLift,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, if (hasData) palette.critical.copy(alpha = 0.4f) else palette.eco.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteSweep,
+                        contentDescription = null,
+                        tint = sizeColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "SCOOTER STORAGE CLEANER",
+                            fontFamily = BarlowCondensedFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            letterSpacing = 1.1.sp,
+                            color = palette.bone,
+                        )
+                        Text(
+                            text = if (!stats.measured) {
+                                "Measuring real disk usage..."
+                            } else {
+                                "Cache ${BrowserCleaner.formatBytes(stats.cacheBytes)} · Web ${BrowserCleaner.formatBytes(stats.webViewDataBytes)}"
+                            },
+                            fontFamily = ArchivoFamily,
+                            fontSize = 11.sp,
+                            color = palette.ash,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = BrowserCleaner.formatBytes(stats.totalBytes),
+                            fontFamily = ChakraPetchFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = sizeColor,
+                        )
+                        Text(
+                            text = "${stats.fileCount} files",
+                            fontFamily = ArchivoFamily,
+                            fontSize = 10.sp,
+                            color = palette.ash,
+                        )
+                    }
+                    IconButton(onClick = onRefresh, enabled = !isCleaning) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh browser storage size",
+                            tint = palette.ash,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+
+            if (lastResult != null) {
+                Surface(
+                    color = palette.eco.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, palette.eco.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Last wipe: freed ${BrowserCleaner.formatBytes(lastResult.freedBytes)} " +
+                            "(${lastResult.deletedItems} items) · ${BrowserCleaner.formatBytes(lastResult.afterBytes)} left on disk",
+                        fontFamily = ArchivoFamily,
+                        fontSize = 11.sp,
+                        color = palette.eco,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = "Auto-wipe after closing YT / Web",
+                        fontFamily = ArchivoFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        color = palette.bone,
+                    )
+                    Text(
+                        text = if (autoCleanEnabled) "Deletes all cache, cookies & logins on close" else "Keeps login & cache until you tap Wipe",
+                        fontFamily = ArchivoFamily,
+                        fontSize = 11.sp,
+                        color = palette.ash,
+                    )
+                }
+                Switch(
+                    checked = autoCleanEnabled,
+                    onCheckedChange = onToggleAutoClean,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.Black,
+                        checkedTrackColor = palette.eco,
+                        uncheckedThumbColor = palette.ash,
+                        uncheckedTrackColor = palette.slate,
+                    ),
+                    modifier = Modifier.testTag("toggle_auto_clean_browser"),
+                )
+            }
+
+            Button(
+                onClick = onRequestWipe,
+                enabled = !isCleaning,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.critical,
+                    contentColor = Color.White,
+                    disabledContainerColor = palette.slate,
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("wipe_browser_launcher_button"),
+            ) {
+                if (isCleaning) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "WIPING REAL STORAGE...",
+                        fontFamily = BarlowCondensedFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.0.sp,
+                    )
+                } else {
+                    Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (hasData) "WIPE ALL & RESET (${BrowserCleaner.formatBytes(stats.totalBytes)})" else "WIPE ALL & RESET (CHECKED CLEAN)",
+                        fontFamily = BarlowCondensedFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.0.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+

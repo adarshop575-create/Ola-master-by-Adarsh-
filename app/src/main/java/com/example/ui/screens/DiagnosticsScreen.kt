@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
@@ -47,6 +48,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.BrowserCleaner
+import com.example.data.BrowserStorageStats
 import com.example.data.DashPreferences
 import com.example.data.DiagTab
 import com.example.data.FaultEntry
@@ -67,6 +70,10 @@ fun DiagnosticsScreen(
     faultCatalog: List<FaultEntry>,
     onSelectTab: (DiagTab) -> Unit,
     onToggleSafeMode: () -> Unit,
+    onRetryScooter: () -> Unit,
+    browserStorage: BrowserStorageStats = BrowserStorageStats(),
+    isCleaningBrowser: Boolean = false,
+    onWipeBrowserStorage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -122,11 +129,20 @@ fun DiagnosticsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (selectedTab) {
-                DiagTab.OVERVIEW -> OverviewTabContent(telemetry, prefs, palette, accent)
+                DiagTab.OVERVIEW -> OverviewTabContent(telemetry, prefs, palette, accent, onRetryScooter)
                 DiagTab.BATTERY -> BatteryTabContent(telemetry, prefs, palette, accent)
                 DiagTab.LIVE -> LiveTabContent(telemetry, prefs, palette, accent)
                 DiagTab.FAULTS -> FaultsTabContent(telemetry, palette, accent, faultCatalog)
-                DiagTab.SYSTEM -> SystemTabContent(telemetry, prefs, palette, accent, onToggleSafeMode)
+                DiagTab.SYSTEM -> SystemTabContent(
+                    telemetry = telemetry,
+                    prefs = prefs,
+                    palette = palette,
+                    accent = accent,
+                    browserStorage = browserStorage,
+                    isCleaningBrowser = isCleaningBrowser,
+                    onWipeBrowserStorage = onWipeBrowserStorage,
+                    onToggleSafeMode = onToggleSafeMode,
+                )
             }
             Spacer(Modifier.height(18.dp))
         }
@@ -139,21 +155,23 @@ private fun OverviewTabContent(
     prefs: DashPreferences,
     palette: DashPalette,
     accent: Color,
+    onRetryScooter: () -> Unit,
 ) {
+    val snap = telemetry.hhmisSnapshot
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DiagStatCard(
-            label = "DEVICE BATTERY",
-            value = "${telemetry.socPct.toInt()}%",
-            sub = if (telemetry.isCharging) "Charging now" else "Discharging",
-            valueColor = if (telemetry.socPct <= 20f) palette.warning else palette.eco,
+            label = "SCOOTER PACK",
+            value = if (telemetry.isScooterLive) "${telemetry.socPct.toInt()}%" else "--",
+            sub = if (telemetry.isScooterLive) telemetry.chargeStatusLabel else "HHMIS offline",
+            valueColor = if (!telemetry.isScooterLive) palette.ash else if (telemetry.socPct <= 20f) palette.warning else palette.eco,
             palette = palette,
             modifier = Modifier.weight(1f),
         )
         DiagStatCard(
-            label = "BATTERY VOLTS",
-            value = String.format("%.2f V", telemetry.packVoltageV),
-            sub = if (telemetry.motorTempC > 0f) formatTemp(telemetry.motorTempC, prefs.useFahrenheit) else "N/A",
-            valueColor = accent,
+            label = "PACK VOLTS",
+            value = if (telemetry.isScooterLive && telemetry.packVoltageV > 0f) String.format("%.1f V", telemetry.packVoltageV) else "--",
+            sub = if (telemetry.isScooterLive) String.format("%.1f A · %.2f kW", telemetry.packCurrentA, telemetry.powerKw) else "Device: ${String.format("%.2f V", telemetry.deviceBatteryVoltageV)}",
+            valueColor = if (telemetry.isScooterLive) accent else palette.ash,
             palette = palette,
             modifier = Modifier.weight(1f),
         )
@@ -166,11 +184,55 @@ private fun OverviewTabContent(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            DiagKvRow("HHMIS Link", snap.linkState.label, palette)
+            DiagKvRow("HHMIS Version", snap.hhmisVersion.ifBlank { "Not installed" }, palette)
+            DiagKvRow("Contract Match", snap.contractName.ifBlank { "--" }, palette)
+            DiagKvRow("Scooter Packets", snap.packetsReceived.toString(), palette)
             DiagKvRow("Telemetry Source", telemetry.telemetrySource.label, palette)
-            DiagKvRow("Ola S1 Head Unit", if (telemetry.olaServiceDetected) "Detected" else "Not on this device", palette)
-            DiagKvRow("GPS Accuracy", if (telemetry.gpsAccuracyM > 0f) "±${telemetry.gpsAccuracyM.toInt()} m" else "Inactive", palette)
+            DiagKvRow("Device Battery", "${telemetry.deviceBatteryPct.toInt()}% (${String.format("%.2f V", telemetry.deviceBatteryVoltageV)})", palette)
             DiagKvRow("App RAM Usage", "${telemetry.appRamUsedMb} MB", palette)
-            DiagKvRow("Low-RAM Hardware", if (telemetry.isLowRamDevice) "Yes (Lite Mode best)" else "No", palette)
+            if (snap.lastError.isNotBlank()) {
+                Text(
+                    text = snap.lastError,
+                    fontFamily = ArchivoFamily,
+                    fontSize = 11.sp,
+                    color = palette.warning,
+                )
+            }
+            Button(
+                onClick = onRetryScooter,
+                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("diag_retry_hhmis_button"),
+            ) {
+                Text("RETRY OLA S1 HHMIS CONNECTION", fontFamily = BarlowCondensedFamily, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp)
+            }
+        }
+    }
+
+    if (snap.installedPackages.isNotEmpty()) {
+        Surface(
+            color = palette.inkLift,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, palette.slate),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "DETECTED OLA S1 SYSTEM SERVICES",
+                    fontFamily = BarlowCondensedFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.1.sp,
+                    color = palette.eco,
+                )
+                snap.installedPackages.forEach { pkg ->
+                    DiagKvRow(pkg.label, pkg.versionName, palette)
+                }
+            }
         }
     }
 }
@@ -203,15 +265,22 @@ private fun BatteryTabContent(
             }
             if (telemetry.cellVoltagesV.isEmpty()) {
                 Text(
-                    text = "No scooter BMS cell stream connected yet.\n\nOn an Ola S1 head unit with the OpenDash AIDL service installed, all 14 individual cell voltages and 6 pack thermal sensors will render live here.",
+                    text = if (telemetry.isScooterLive) {
+                        "Connected to Ola S1 HHMIS. Individual cell voltages are not broadcast over the stock HMI binder; showing real pack voltage, current, and min/max/effective temperatures below."
+                    } else {
+                        "Not connected to Ola S1 HHMIS (com.android.hmiserverapp). Phone batteries cannot read scooter BMS data."
+                    },
                     fontFamily = ArchivoFamily,
                     fontSize = 13.sp,
                     color = palette.ash,
                     lineHeight = 19.sp,
                 )
-                DiagKvRow("Local Battery Level", "${telemetry.socPct.toInt()}%", palette)
-                DiagKvRow("Local Voltage", String.format("%.2f V", telemetry.packVoltageV), palette)
-                DiagKvRow("Local Temperature", if (telemetry.motorTempC > 0f) formatTemp(telemetry.motorTempC, prefs.useFahrenheit) else "--", palette)
+                DiagKvRow("Scooter Pack SOC", if (telemetry.isScooterLive) "${telemetry.socPct.toInt()}%" else "--", palette)
+                DiagKvRow("Scooter Pack Voltage", if (telemetry.isScooterLive && telemetry.packVoltageV > 0f) String.format("%.2f V", telemetry.packVoltageV) else "--", palette)
+                DiagKvRow("Scooter Pack Current", if (telemetry.isScooterLive) String.format("%.2f A", telemetry.packCurrentA) else "--", palette)
+                DiagKvRow("Pack Effective Temp", if (telemetry.isScooterLive && telemetry.batteryEffTempC > 0f) formatTemp(telemetry.batteryEffTempC, prefs.useFahrenheit) else "--", palette)
+                DiagKvRow("Pack Min / Max Temp", if (telemetry.isScooterLive && telemetry.batteryMaxTempC > 0f) "${formatTemp(telemetry.batteryMinTempC, prefs.useFahrenheit)} / ${formatTemp(telemetry.batteryMaxTempC, prefs.useFahrenheit)}" else "--", palette)
+                DiagKvRow("Battery Health (SOH)", when (telemetry.batteryHealthGood) { true -> "Good"; false -> "Service needed"; null -> "--" }, palette)
             } else {
                 val avg = telemetry.avgCellV
                 Canvas(modifier = Modifier.fillMaxWidth().height(150.dp)) {
@@ -243,7 +312,7 @@ private fun LiveTabContent(
 ) {
     val speedUnit = if (prefs.useMiles) "mph" else "km/h"
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DiagStatCard("LIVE SPEED", "${telemetry.speedKmh.toInt()} $speedUnit", telemetry.gpsStatusText, accent, palette, Modifier.weight(1f))
+        DiagStatCard("LIVE SPEED", "${telemetry.speedKmh.toInt()} $speedUnit", if (telemetry.isScooterLive) "HHMIS wheel speed" else telemetry.gpsStatusText, accent, palette, Modifier.weight(1f))
         DiagStatCard("TOP SEEN", "${telemetry.topSpeedSeenKmh} $speedUnit", "This session", palette.bone, palette, Modifier.weight(1f))
     }
     Surface(
@@ -253,12 +322,15 @@ private fun LiveTabContent(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            DiagKvRow("GPS Active", if (telemetry.gpsActive) "Yes (1 Hz low-power)" else "Paused", palette)
-            DiagKvRow("Battery Level", "${telemetry.socPct.toInt()}%", palette)
-            DiagKvRow("Battery Voltage", String.format("%.2f V", telemetry.packVoltageV), palette)
-            DiagKvRow("Battery Temp", if (telemetry.motorTempC > 0f) formatTemp(telemetry.motorTempC, prefs.useFahrenheit) else "--", palette)
-            DiagKvRow("Charging State", if (telemetry.isCharging) "Charging" else "Unplugged", palette)
-            DiagKvRow("Motor / MCU CAN", if (telemetry.olaServiceDetected) "Ready" else "Requires Ola S1 unit", palette)
+            DiagKvRow("Source", telemetry.telemetrySource.label, palette)
+            DiagKvRow("Motor RPM", if (telemetry.isScooterLive) "${telemetry.motorRpm}" else "--", palette)
+            DiagKvRow("Motor Torque", if (telemetry.isScooterLive) String.format("%.1f Nm", telemetry.torqueNm) else "--", palette)
+            DiagKvRow("Motor Temp", if (telemetry.isScooterLive && telemetry.motorTempC > 0f) formatTemp(telemetry.motorTempC, prefs.useFahrenheit) else "--", palette)
+            DiagKvRow("Odometer", if (telemetry.isScooterLive && telemetry.odometerKm > 0f) "${telemetry.odometerKm.toInt()} km" else "--", palette)
+            DiagKvRow("Efficiency (Today)", if (telemetry.isScooterLive && telemetry.avgEfficiencyWhKm > 0f) String.format("%.1f Wh/km", telemetry.avgEfficiencyWhKm) else "--", palette)
+            DiagKvRow("Charging State", if (telemetry.isScooterLive) telemetry.chargeStatusLabel else "Offline", palette)
+            DiagKvRow("Side Stand", if (telemetry.isScooterLive) (if (telemetry.sideStandDown) "DOWN" else "UP") else "--", palette)
+            DiagKvRow("Boot / Trunk", if (telemetry.isScooterLive) (if (telemetry.trunkOpen) "OPEN" else "CLOSED") else "--", palette)
         }
     }
 }
@@ -361,6 +433,9 @@ private fun SystemTabContent(
     prefs: DashPreferences,
     palette: DashPalette,
     accent: Color,
+    browserStorage: BrowserStorageStats,
+    isCleaningBrowser: Boolean,
+    onWipeBrowserStorage: () -> Unit,
     onToggleSafeMode: () -> Unit,
 ) {
     val ramFrac = (telemetry.headUnitRamUsedMb.toFloat() / telemetry.headUnitRamTotalMb.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -397,6 +472,53 @@ private fun SystemTabContent(
             DiagKvRow("Polling Interval", if (prefs.liteMode) "Every 5s (Lite Mode)" else "Every 3s (Standard)", palette)
             DiagKvRow("GPS Rate", "1 Hz low-power (paused in bg)", palette)
             DiagKvRow("Platform", "Kotlin · Jetpack Compose · No Mock Loop", palette)
+        }
+    }
+
+    Surface(
+        color = palette.inkLift,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, palette.slate),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = palette.critical, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "YT / BROWSER STORAGE",
+                    fontFamily = BarlowCondensedFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    letterSpacing = 1.1.sp,
+                    color = palette.bone,
+                )
+            }
+            DiagKvRow("Total on Disk", BrowserCleaner.formatBytes(browserStorage.totalBytes), palette)
+            DiagKvRow("Cache / WebView", "${BrowserCleaner.formatBytes(browserStorage.cacheBytes)} / ${BrowserCleaner.formatBytes(browserStorage.webViewDataBytes)}", palette)
+            DiagKvRow("File Count", "${browserStorage.fileCount}", palette)
+            DiagKvRow("Auto-Wipe on Close", if (prefs.autoCleanBrowser) "ON" else "OFF", palette)
+            Button(
+                onClick = onWipeBrowserStorage,
+                enabled = !isCleaningBrowser,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.critical,
+                    contentColor = Color.White,
+                    disabledContainerColor = palette.slate,
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("diag_wipe_browser_button"),
+            ) {
+                Text(
+                    text = if (isCleaningBrowser) "WIPING..." else "WIPE ALL BROWSER & CACHE DATA",
+                    fontFamily = BarlowCondensedFamily,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.0.sp,
+                )
+            }
         }
     }
 

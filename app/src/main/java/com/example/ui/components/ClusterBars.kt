@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ fun DashStatusBar(
     accent: Color,
     onOpenControls: () -> Unit,
     onLockClick: () -> Unit,
+    onConnectClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var timeText by remember {
@@ -105,20 +107,42 @@ fun DashStatusBar(
                 color = palette.bone,
             )
             Spacer(Modifier.width(10.dp))
+            val pillColor = when {
+                telemetry.safeModeActive -> palette.warning
+                telemetry.telemetrySource == com.example.data.TelemetrySource.SCOOTER_LIVE -> palette.eco
+                telemetry.telemetrySource == com.example.data.TelemetrySource.SCOOTER_CONNECTING -> palette.warning
+                telemetry.telemetrySource == com.example.data.TelemetrySource.LIVE_GPS -> accent
+                else -> palette.ash
+            }
             Surface(
-                color = accent.copy(alpha = 0.16f),
-                shape = RoundedCornerShape(6.dp),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                color = pillColor.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, pillColor.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .testTag("status_connect_button")
+                    .minimumInteractiveComponentSize()
+                    .clickable { onConnectClick() },
             ) {
-                Text(
-                    text = if (telemetry.safeModeActive) "SAFE MODE" else telemetry.telemetrySource.label,
-                    fontFamily = BarlowCondensedFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.2.sp,
-                    color = if (telemetry.safeModeActive) palette.warning else accent,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bluetooth,
+                        contentDescription = "Connect Ola S1",
+                        tint = pillColor,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (telemetry.safeModeActive) "SAFE MODE" else "${telemetry.telemetrySource.label} · CONNECT",
+                        fontFamily = BarlowCondensedFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.9.sp,
+                        color = pillColor,
+                    )
+                }
             }
         }
 

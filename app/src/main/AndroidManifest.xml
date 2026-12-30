@@ -6,6 +6,27 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+
+    <!-- Android 11+ package visibility for real Ola S1 head-unit services -->
+    <queries>
+        <package android:name="com.android.hmiserverapp" />
+        <package android:name="com.olaelectric.hmiclient" />
+        <package android:name="com.olaelectric.vehicleparser" />
+        <package android:name="com.olaelectric.connectivityservice" />
+        <package android:name="com.olaelectric.profilemanagerservice" />
+        <package android:name="com.olaelectric.vehiclestatemanager" />
+        <package android:name="com.olaelectric.vehiclerangeservice" />
+        <package android:name="com.olaelectric.cloudconnectivitymanager" />
+        <package android:name="com.olaelectric.dataaggregator" />
+        <package android:name="com.olaelectric.olaevnavigation" />
+    </queries>
 
     <application
         android:allowBackup="true"

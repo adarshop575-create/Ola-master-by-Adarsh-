@@ -16,10 +16,11 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 
 enum class TelemetrySource(val label: String) {
-    LIVE_GPS("LIVE GPS"),
-    SCOOTER_UNIT("HEAD UNIT"),
-    STANDBY("GPS READY"),
-    NO_PERMISSION("GPS OFF"),
+    SCOOTER_LIVE("SCOOTER LIVE"),
+    SCOOTER_CONNECTING("LINKING..."),
+    LIVE_GPS("PHONE GPS"),
+    STANDBY("NO SCOOTER"),
+    NO_PERMISSION("NO SCOOTER"),
 }
 
 data class DeviceHealthSnapshot(
@@ -31,13 +32,12 @@ data class DeviceHealthSnapshot(
     val ramTotalMb: Int,
     val appRamUsedMb: Int,
     val isLowRamDevice: Boolean,
-    val olaServiceDetected: Boolean,
 )
 
 /**
- * Lightweight real hardware telemetry reader (no mock/demo loops).
+ * Lightweight real Android hardware reader (zero mock/demo loops).
  * Reads real Android BatteryManager, ActivityManager RAM, and LocationManager GPS speed.
- * Also checks cleanly if Ola S1 / vehicle head-unit services exist without crashing on phones.
+ * Ola S1 head-unit telemetry is handled separately by `HhmisConnection`.
  */
 class RealVehicleSensors(private val context: Context) {
 
@@ -86,8 +86,6 @@ class RealVehicleSensors(private val context: Context) {
         val appRamMb = (Debug.getNativeHeapAllocatedSize() / (1024L * 1024L)).toInt()
             .coerceAtLeast(((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024L * 1024L)).toInt())
 
-        val olaDetected = detectOlaHeadUnitPackage()
-
         return DeviceHealthSnapshot(
             batteryPct = batteryPct,
             isCharging = isCharging,
@@ -97,20 +95,7 @@ class RealVehicleSensors(private val context: Context) {
             ramTotalMb = totalMb,
             appRamUsedMb = appRamMb.coerceAtLeast(1),
             isLowRamDevice = activityManager?.isLowRamDevice == true || totalMb <= 3500,
-            olaServiceDetected = olaDetected,
         )
-    }
-
-    private fun detectOlaHeadUnitPackage(): Boolean {
-        val pm = context.packageManager
-        val knownPackages = listOf(
-            "com.olaelectric.companion",
-            "com.olaelectric.hmi",
-            "com.olaelectric.vehicleservice",
-        )
-        return knownPackages.any { pkg ->
-            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
-        }
     }
 
     @SuppressLint("MissingPermission")

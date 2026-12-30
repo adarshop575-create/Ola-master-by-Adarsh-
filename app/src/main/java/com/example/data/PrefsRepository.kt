@@ -33,6 +33,9 @@ class PrefsRepository(private val context: Context) {
         val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
         val SAVED_PRESETS_JSON = stringPreferencesKey("saved_presets_json")
         val LITE_MODE = booleanPreferencesKey("lite_mode")
+        val READ_ONLY_SAFETY = booleanPreferencesKey("read_only_safety")
+        val SAVED_SCOOTER_ADDRESS = stringPreferencesKey("saved_scooter_address")
+        val AUTO_CLEAN_BROWSER = booleanPreferencesKey("auto_clean_browser")
     }
 
     val preferences: Flow<DashPreferences> = context.dashDataStore.data.map { prefs ->
@@ -65,6 +68,9 @@ class PrefsRepository(private val context: Context) {
             customDashboard = customDash,
             savedPresets = savedPresets,
             liteMode = prefs[Keys.LITE_MODE] ?: true,
+            readOnlySafety = prefs[Keys.READ_ONLY_SAFETY] ?: true,
+            savedScooterAddress = prefs[Keys.SAVED_SCOOTER_ADDRESS] ?: "",
+            autoCleanBrowser = prefs[Keys.AUTO_CLEAN_BROWSER] ?: true,
         )
     }
 
@@ -94,6 +100,18 @@ class PrefsRepository(private val context: Context) {
 
     suspend fun setLiteMode(enabled: Boolean) {
         context.dashDataStore.edit { it[Keys.LITE_MODE] = enabled }
+    }
+
+    suspend fun setReadOnlySafety(enabled: Boolean) {
+        context.dashDataStore.edit { it[Keys.READ_ONLY_SAFETY] = enabled }
+    }
+
+    suspend fun setSavedScooterAddress(address: String) {
+        context.dashDataStore.edit { it[Keys.SAVED_SCOOTER_ADDRESS] = address.trim() }
+    }
+
+    suspend fun setAutoCleanBrowser(enabled: Boolean) {
+        context.dashDataStore.edit { it[Keys.AUTO_CLEAN_BROWSER] = enabled }
     }
 
     suspend fun setPasscode(code: String) {

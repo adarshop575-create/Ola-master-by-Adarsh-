@@ -65,33 +65,49 @@ fun ChargingScreen(
         ) {
             Column {
                 Text(
-                    text = if (isCharging) "CHARGING CONNECTED" else "UNPLUGGED",
+                    text = when {
+                        !telemetry.isScooterLive -> "SCOOTER NOT CONNECTED"
+                        isCharging -> "SCOOTER CHARGING"
+                        else -> "UNPLUGGED"
+                    },
                     fontFamily = BarlowCondensedFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     letterSpacing = 1.6.sp,
-                    color = if (isCharging) accent else palette.ash,
+                    color = when {
+                        !telemetry.isScooterLive -> palette.warning
+                        isCharging -> accent
+                        else -> palette.ash
+                    },
                 )
                 Text(
-                    text = "Live Android BatteryManager readout",
+                    text = if (telemetry.isScooterLive) {
+                        telemetry.chargeStatusLabel
+                    } else {
+                        "Device battery: ${telemetry.deviceBatteryPct.toInt()}% (${String.format("%.2f V", telemetry.deviceBatteryVoltageV)})"
+                    },
                     fontFamily = ArchivoFamily,
                     fontSize = 13.sp,
                     color = palette.bone,
                 )
             }
             Surface(
-                color = if (isCharging) accent.copy(alpha = 0.18f) else palette.inkLift,
+                color = if (isCharging && telemetry.isScooterLive) accent.copy(alpha = 0.18f) else palette.inkLift,
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, if (isCharging) accent else palette.slate),
+                border = BorderStroke(1.dp, if (isCharging && telemetry.isScooterLive) accent else palette.slate),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Bolt, contentDescription = null, tint = if (isCharging) accent else palette.ash, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Bolt, contentDescription = null, tint = if (isCharging && telemetry.isScooterLive) accent else palette.ash, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (isCharging) "AC/USB" else "IDLE",
+                        text = when {
+                            !telemetry.isScooterLive -> "OFFLINE"
+                            isCharging -> "CHARGING"
+                            else -> "IDLE"
+                        },
                         fontFamily = ChakraPetchFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
@@ -102,11 +118,16 @@ fun ChargingScreen(
         }
 
         BatteryRing(
-            socPct = telemetry.socPct,
-            accent = accent,
+            socPct = if (telemetry.isScooterLive) telemetry.socPct else 0f,
+            accent = if (telemetry.isScooterLive) accent else palette.slate,
             palette = palette,
-            subtitle = if (isCharging) "CHARGING" else "DISCHARGING",
-            isCharging = isCharging,
+            subtitle = when {
+                !telemetry.isScooterLive -> "NO SCOOTER"
+                telemetry.minutesToFullCharge > 0 -> "${telemetry.minutesToFullCharge}m TO FULL"
+                isCharging -> "CHARGING"
+                else -> "READY"
+            },
+            isCharging = isCharging && telemetry.isScooterLive,
             ringSizeDp = 176,
             modifier = Modifier.padding(vertical = 6.dp),
         )
@@ -123,11 +144,11 @@ fun ChargingScreen(
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                ChargeMetric("LEVEL", "${telemetry.socPct.toInt()}%", accent, palette)
-                ChargeMetric("VOLTAGE", String.format("%.2f V", telemetry.packVoltageV), palette.bone, palette)
+                ChargeMetric("PACK SOC", if (telemetry.isScooterLive) "${telemetry.socPct.toInt()}%" else "--", if (telemetry.isScooterLive) accent else palette.ash, palette)
+                ChargeMetric("PACK VOLT", if (telemetry.isScooterLive && telemetry.packVoltageV > 0f) String.format("%.1f V", telemetry.packVoltageV) else "--", palette.bone, palette)
                 ChargeMetric(
-                    "TEMP",
-                    if (telemetry.motorTempC > 0f) formatTemp(telemetry.motorTempC, prefs.useFahrenheit) else "--",
+                    "BATT TEMP",
+                    if (telemetry.isScooterLive && telemetry.batteryEffTempC > 0f) formatTemp(telemetry.batteryEffTempC, prefs.useFahrenheit) else "--",
                     palette.bone,
                     palette,
                 )

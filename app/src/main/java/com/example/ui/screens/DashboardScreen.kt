@@ -88,6 +88,7 @@ fun DashboardScreen(
     onOpenBrowser: () -> Unit,
     onOpenCharging: () -> Unit,
     onResetTripA: () -> Unit,
+    onRetryScooter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val custom = prefs.customDashboard
@@ -169,11 +170,16 @@ fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         BatteryRing(
-                            socPct = telemetry.socPct,
-                            accent = accent,
+                            socPct = if (telemetry.isScooterLive) telemetry.socPct else 0f,
+                            accent = if (telemetry.isScooterLive) accent else palette.slate,
                             palette = palette,
-                            subtitle = if (telemetry.isCharging) "CHARGING" else String.format("%.1f V", telemetry.packVoltageV),
-                            isCharging = telemetry.isCharging,
+                            subtitle = when {
+                                !telemetry.isScooterLive -> "NO SCOOTER"
+                                telemetry.isCharging -> "CHARGING"
+                                telemetry.packVoltageV > 0f -> String.format("%.1f V", telemetry.packVoltageV)
+                                else -> "LIVE"
+                            },
+                            isCharging = telemetry.isCharging && telemetry.isScooterLive,
                             ringSizeDp = 122,
                         )
                         if (custom.showTripCard) {
@@ -231,6 +237,12 @@ fun DashboardScreen(
                             selectedMode = telemetry.driveMode,
                             palette = palette,
                             onSelectMode = onSelectMode,
+                        )
+                        OlaScooterLinkCard(
+                            telemetry = telemetry,
+                            palette = palette,
+                            accent = accent,
+                            onRetry = onRetryScooter,
                         )
                         RealGpsControlCard(
                             telemetry = telemetry,
@@ -357,11 +369,16 @@ fun DashboardScreen(
                     ) {
                         Box(modifier = Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
                             BatteryRing(
-                                socPct = telemetry.socPct,
-                                accent = accent,
+                                socPct = if (telemetry.isScooterLive) telemetry.socPct else 0f,
+                                accent = if (telemetry.isScooterLive) accent else palette.slate,
                                 palette = palette,
-                                subtitle = if (telemetry.isCharging) "CHARGING" else String.format("%.1fV", telemetry.packVoltageV),
-                                isCharging = telemetry.isCharging,
+                                subtitle = when {
+                                    !telemetry.isScooterLive -> "NO SCOOTER"
+                                    telemetry.isCharging -> "CHARGING"
+                                    telemetry.packVoltageV > 0f -> String.format("%.1fV", telemetry.packVoltageV)
+                                    else -> "LIVE"
+                                },
+                                isCharging = telemetry.isCharging && telemetry.isScooterLive,
                                 ringSizeDp = 96,
                             )
                         }
@@ -393,6 +410,15 @@ fun DashboardScreen(
                 )
 
                 Spacer(Modifier.height(12.dp))
+
+                OlaScooterLinkCard(
+                    telemetry = telemetry,
+                    palette = palette,
+                    accent = accent,
+                    onRetry = onRetryScooter,
+                )
+
+                Spacer(Modifier.height(10.dp))
 
                 RealGpsControlCard(
                     telemetry = telemetry,
@@ -468,6 +494,93 @@ private fun HeroGaugeForSkin(
 }
 
 @Composable
+private fun OlaScooterLinkCard(
+    telemetry: VehicleTelemetry,
+    palette: DashPalette,
+    accent: Color,
+    onRetry: () -> Unit,
+) {
+    val snap = telemetry.hhmisSnapshot
+    val isLive = telemetry.isScooterLive
+    val statusColor = when (snap.linkState) {
+        com.example.data.hhmis.HhmisLinkState.CONNECTED -> palette.eco
+        com.example.data.hhmis.HhmisLinkState.BINDING -> palette.warning
+        com.example.data.hhmis.HhmisLinkState.PERMISSION_DENIED,
+        com.example.data.hhmis.HhmisLinkState.BIND_FAILED -> palette.critical
+        else -> palette.warning
+    }
+    val subtitle = when (snap.linkState) {
+        com.example.data.hhmis.HhmisLinkState.CONNECTED -> buildString {
+            append("HHMIS ${snap.hhmisVersion.ifBlank { "live" }}")
+            if (snap.contractName.isNotBlank()) append(" · ${snap.contractName}")
+            append(" · ${snap.packetsReceived} pkts")
+        }
+        com.example.data.hhmis.HhmisLinkState.NOT_INSTALLED ->
+            "Install this APK on your Ola S1 head unit for real motor/BMS/CAN data. Phone sensors cannot read scooter internals."
+        com.example.data.hhmis.HhmisLinkState.BINDING ->
+            "Binding to com.android.hmiserverapp.VehicleParserService..."
+        else -> snap.lastError.ifBlank { "Tap Retry to reconnect to scooter HHMIS service" }
+    }
+    Surface(
+        color = palette.inkLift.copy(alpha = 0.92f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isLive) {
+                        "OLA S1 CONNECTED${if (telemetry.scooterName.isNotBlank()) " · ${telemetry.scooterName}" else ""}"
+                    } else {
+                        "OLA S1 LINK · ${snap.linkState.label}"
+                    },
+                    fontFamily = BarlowCondensedFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 1.0.sp,
+                    color = statusColor,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontFamily = ArchivoFamily,
+                    fontSize = 11.sp,
+                    color = palette.ash,
+                    lineHeight = 15.sp,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onRetry,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isLive) palette.slate else statusColor,
+                    contentColor = if (isLive) palette.bone else Color.Black,
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("retry_scooter_link_button"),
+            ) {
+                Text(
+                    text = if (isLive) "REBIND" else "CONNECT",
+                    fontFamily = BarlowCondensedFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.9.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RealGpsControlCard(
     telemetry: VehicleTelemetry,
     palette: DashPalette,
@@ -500,7 +613,7 @@ private fun RealGpsControlCard(
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = if (telemetry.olaServiceDetected) "Ola S1 Head Unit Detected" else "Real GPS Speed Sensor",
+                        text = if (telemetry.isScooterLive) "Backup Phone GPS Sensor" else "Phone GPS Speed (Fallback)",
                         fontFamily = ArchivoFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
@@ -660,10 +773,14 @@ private fun TripMetricsCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                MetricCell("RAM", "${telemetry.appRamUsedMb} MB", palette)
                 MetricCell(
-                    "TEMP",
-                    if (telemetry.motorTempC > 0f) formatTemp(telemetry.motorTempC, prefs.useFahrenheit) else "--",
+                    if (telemetry.isScooterLive) "RANGE" else "RAM",
+                    if (telemetry.isScooterLive && telemetry.trueRangeKm > 0) "${telemetry.trueRangeKm} $unit" else "${telemetry.appRamUsedMb} MB",
+                    palette,
+                )
+                MetricCell(
+                    if (telemetry.isScooterLive) "MOTOR" else "MOTOR",
+                    if (telemetry.isScooterLive && telemetry.motorTempC > 0f) formatTemp(telemetry.motorTempC, prefs.useFahrenheit) else "--",
                     palette,
                     Alignment.End,
                 )

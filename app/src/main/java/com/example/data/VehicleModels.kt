@@ -108,6 +108,9 @@ data class DashPreferences(
     val customDashboard: CustomDashboardConfig = CustomDashboardConfig(),
     val savedPresets: List<SavedDashboardPreset> = emptyList(),
     val liteMode: Boolean = true,
+    val readOnlySafety: Boolean = true,
+    val savedScooterAddress: String = "",
+    val autoCleanBrowser: Boolean = true,
 )
 
 @Immutable
@@ -120,6 +123,20 @@ data class VehicleTelemetry(
     val gpsAccuracyM: Float = 0f,
     val gpsStatusText: String = "Tap Enable GPS for real speed",
     val olaServiceDetected: Boolean = false,
+    val hhmisSnapshot: com.example.data.hhmis.HhmisSnapshot = com.example.data.hhmis.HhmisSnapshot(),
+    val networkLink: NetworkLinkSnapshot = NetworkLinkSnapshot(),
+    val scooterName: String = "",
+    val hardwareInfo: Map<Int, String> = emptyMap(),
+    val batteryEffTempC: Float = 0f,
+    val batteryMinTempC: Float = 0f,
+    val batteryMaxTempC: Float = 0f,
+    val batteryHealthGood: Boolean? = null,
+    val chargeStatusLabel: String = "No scooter data",
+    val minutesToFullCharge: Int = 0,
+    val deviceBatteryPct: Float = 0f,
+    val deviceBatteryVoltageV: Float = 0f,
+    val deviceBatteryTempC: Float = 0f,
+    val deviceCharging: Boolean = false,
     val isLowRamDevice: Boolean = false,
     val speedKmh: Float = 0f,
     val powerKw: Float = 0f,
@@ -153,7 +170,7 @@ data class VehicleTelemetry(
     val reverseActive: Boolean = false,
     val sideStandDown: Boolean = false,
     val trunkOpen: Boolean = false,
-    val headlampMode: HeadlampMode = HeadlampMode.AUTO,
+    val headlampMode: HeadlampMode = HeadlampMode.OFF,
     val turnSignal: TurnSignal = TurnSignal.OFF,
     val isCharging: Boolean = false,
     val chargerType: ChargerType = ChargerType.FAST,
@@ -173,6 +190,7 @@ data class VehicleTelemetry(
     val chargeHistory: List<ChargeSessionRecord> = emptyList(),
     val toastMessage: String? = null,
 ) {
+    val isScooterLive: Boolean get() = hhmisSnapshot.linkState == com.example.data.hhmis.HhmisLinkState.CONNECTED
     val maxCellV: Float get() = cellVoltagesV.maxOrNull() ?: 0f
     val minCellV: Float get() = cellVoltagesV.minOrNull() ?: 0f
     val avgCellV: Float get() = if (cellVoltagesV.isEmpty()) 0f else cellVoltagesV.average().toFloat()
